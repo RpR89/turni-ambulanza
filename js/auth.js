@@ -97,6 +97,24 @@
       .forEach(function (el) { el.disabled = on; });
   }
 
+  // Server dei dati (Supabase) irraggiungibile o in pausa: meglio un messaggio chiaro di una pagina vuota.
+  var SERVER_DOWN = 'Il server dei dati non risponde in questo momento. Riprova tra qualche minuto; ' +
+    'se il problema continua avvisa l\'amministratore.';
+  var SERVER_WAIT = 15000;
+
+  function withTimeout(promise, ms) {
+    return Promise.race([promise, new Promise(function (resolve, reject) {
+      setTimeout(function () { reject(new Error('timeout')); }, ms);
+    })]);
+  }
+
+  function isServerDown(err) {
+    var m = String((err && (err.message || err.msg)) || err || '');
+    return /failed to fetch|network|load failed|timeout|fetch/i.test(m) || (err && err.status >= 500);
+  }
+
+  function showServerDown() { showAuth('offline', SERVER_DOWN); setAuthMessage(SERVER_DOWN, true); }
+
   function translateError(err) {
     var m = String((err && (err.message || err.error_description || err.msg)) || err || '');
     if (/invalid login credentials/i.test(m)) return 'Email o password non corretti.';
@@ -213,7 +231,8 @@
     ctx.session = session;
     if (!session) return showAuth('login');
     if (linkType === 'invite' || linkType === 'recovery') return showAuth('newpass');
-    sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle().then(function (r) {
+    withTimeout(sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle(), SERVER_WAIT).then(function (r) {
+      if (r.error && isServerDown(r.error)) return showServerDown();
       if (r.error || !r.data) return showAuth('info', 'Profilo non trovato. Contatta l\'amministratore.');
       ctx.profile = r.data;
       if (!r.data.active) {
@@ -242,7 +261,7 @@
         $('#tab-admin-btn').click();
         toast('Crea la prima unità nella scheda Amministrazione.', true);
       });
-    }).catch(function (e) { showAuth('info', translateError(e)); });
+    }).catch(function (e) { if (isServerDown(e)) showServerDown(); else showAuth('info', translateError(e)); });
   }
 
   function unitName(id) {
@@ -768,10 +787,20 @@
     sb.auth.onAuthStateChange(function (event) {
       if (event === 'PASSWORD_RECOVERY') { linkType = 'recovery'; showAuth('newpass'); }
     });
-    loadUnits().catch(function () { /* elenco unità non disponibile: lo si vede nel modulo */ });
-    sb.auth.getSession().then(function (r) {
-      if (r.data.session) afterLogin(r.data.session); else showAuth('login');
+    $('#auth-retry').addEventListener('click', function () { location.reload(); });
+    // Subito un segno di vita: senza risposta dal server la pagina non resta vuota.
+    showAuth('loading', 'Collegamento al server…');
+    var serverDown = false;
+    withTimeout(loadUnits(), SERVER_WAIT).catch(function (e) {
+      if (!isServerDown(e)) return;
+      serverDown = true;
+      if (!ctx.session) setAuthMessage(SERVER_DOWN, true);
     });
+    withTimeout(sb.auth.getSession(), SERVER_WAIT).then(function (r) {
+      if (r.data.session) return afterLogin(r.data.session);
+      showAuth('login');
+      if (serverDown) setAuthMessage(SERVER_DOWN, true);
+    }).catch(showServerDown);
   }
 
   document.addEventListener('DOMContentLoaded', boot);

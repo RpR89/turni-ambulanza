@@ -240,6 +240,23 @@
     return m ? m[1] : '';
   }
 
+  /*
+   * Indisponibilità segnata dal referente: 'G' (non disponibile di giorno), 'N' (la notte) o 'T' (tutto il
+   * giorno), '' se è disponibile. In archivio state.unavail[dipendente][giorno].
+   */
+  function unavailOn(state, empId, key) {
+    var v = state.unavail && state.unavail[empId] && state.unavail[empId][key];
+    return v === 'G' || v === 'N' || v === 'T' ? v : '';
+  }
+
+  var UNAVAIL_TEXT = { G: 'di giorno', N: 'la notte', T: 'tutto il giorno' };
+
+  // Il turno `info` cade in un momento in cui il dipendente non è disponibile?
+  function unavailFor(state, empId, key, info) {
+    var u = unavailOn(state, empId, key);
+    return !!u && (u === 'T' || u === shiftPart(info));
+  }
+
   // ---------- Caselle ----------
 
   function empAssignments(state, empId) {
@@ -532,6 +549,10 @@
       reasons.push('il ' + addDays(key, 1) + ' c\'è la formazione: non può smontare notte quel giorno');
     }
 
+    if (unavailFor(state, empId, key, s)) {
+      reasons.push('il ' + key + ' non è disponibile ' + UNAVAIL_TEXT[unavailOn(state, empId, key)]);
+    }
+
     var off = offPartOn(state, empId, key);
     if (off && shiftPart(s) === off) {
       reasons.push('il ' + key + ' ha chiesto di stare a casa ' + (off === 'N' ? 'la notte' : 'di giorno'));
@@ -586,6 +607,18 @@
           });
         }
       }
+
+      // Turni in un momento in cui il dipendente non è disponibile.
+      days.forEach(function (k) {
+        var bad = shiftIdsOn(state, emp.id, k).filter(function (id) { return unavailFor(state, emp.id, k, shiftInfo(state, id)); });
+        if (bad.length) {
+          issues.push({
+            level: 'error', type: 'unavail', empId: emp.id, dates: [k],
+            message: 'turno ' + bad.map(label).join(' + ') + ' il ' + k + ', ma non è disponibile ' +
+              UNAVAIL_TEXT[unavailOn(state, emp.id, k)]
+          });
+        }
+      });
 
       // Massimo di ore al giorno (turni che iniziano quel giorno).
       days.forEach(function (k) {
@@ -796,7 +829,8 @@
       assignments: JSON.parse(JSON.stringify(state.assignments || {})),
       locks: state.locks || {},
       volunteers: state.volunteers || {},
-      reqTags: state.reqTags || {}
+      reqTags: state.reqTags || {},
+      unavail: state.unavail || {}
     };
     var auto = JSON.parse(JSON.stringify(state.auto || {}));
     work.employees.forEach(function (e) { if (!work.assignments[e.id]) work.assignments[e.id] = {}; });
@@ -814,7 +848,7 @@
     }
     // Punto di partenza: ciò che la proposta non può cambiare.
     var base = { settings: state.settings, employees: work.employees, locks: work.locks, reqTags: work.reqTags,
-      assignments: JSON.parse(JSON.stringify(work.assignments)) };
+      unavail: work.unavail, assignments: JSON.parse(JSON.stringify(work.assignments)) };
 
     var target = {}, done = {}, nights = {}, weight = {};
     work.employees.forEach(function (e) {
@@ -1098,6 +1132,9 @@
     shiftPart: shiftPart,
     dayParts: dayParts,
     offPartOn: offPartOn,
+    unavailOn: unavailOn,
+    unavailFor: unavailFor,
+    UNAVAIL_TEXT: UNAVAIL_TEXT,
     shiftIdsOf: shiftIdsOf,
     shiftIdsOn: shiftIdsOn,
     shiftEntry: shiftEntry,

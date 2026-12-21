@@ -135,10 +135,16 @@ un account e i turni di ogni unità sono salvati online; senza, l'app funziona s
 - **Copertura**: sotto il tabellone, una riga per ogni turno di ogni ambulanza con quante persone ci sono
   (2 richieste per turno, modificabile in *Impostazioni*); in rosso se mancano persone o l'autista,
   `–` nei giorni in cui il turno non è previsto.
-- **Volontari generici**: cliccando un numero della copertura si mettono nel turno uno o più volontari senza nome,
-  *autista soccorritore* o *soccorritore* (sotto il numero compare per esempio `2V`). Contano per la copertura e per
+- **Volontari generici**: sotto i dipendenti ci sono due righe, *Volontario autista soccorritore* e *Volontario
+  soccorritore*: si sceglie il turno (G, N…) e si tocca il giorno per mettere un volontario senza nome in quel turno
+  (toccandolo di nuovo lo si toglie, ✕ toglie tutti quelli del giorno). Per più volontari nello stesso turno si clicca
+  il numero della copertura (sotto il numero compare per esempio `2V`). Contano per la copertura e per
   l'autista richiesto, la proposta automatica non mette dipendenti dove bastano, non hanno ore. In Excel compaiono come
   `VOL. AUTISTA` / `VOLONTARIO`, nei turni pubblicati in una riga *Volontari*. *Reset completo* li toglie.
+- **Non disponibile**: con gli strumenti **ND giorno**, **ND notte** e **ND tutto il giorno** si segna che un
+  dipendente non può lavorare in quel momento (la casella si tratteggia e compare `ND`, `ND·G` o `ND·N`). I turni di
+  quella parte già nella casella si tolgono, la proposta automatica non ne mette e un turno scritto a mano lì è un
+  errore nei *Controlli*. Non conta come ore né come richiesta; toccando di nuovo la casella (o con ✕) lo si toglie.
 - **Proposta automatica**: riempie i turni scoperti di tutte le ambulanze, nei giorni previsti,
   senza toccare quelli già inseriti.
   Rispetta sempre i vincoli e dà la precedenza a chi è più indietro con il monte ore.

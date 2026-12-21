@@ -21,7 +21,8 @@
       locks: {},
       auto: {},
       reqTags: {},
-      volunteers: {}
+      volunteers: {},
+      unavail: {}       // indisponibilità: { dipendente: { giorno: 'G' | 'N' | 'T' } }
     };
   }
 
@@ -60,6 +61,7 @@
     base.auto = s.auto && typeof s.auto === 'object' ? s.auto : {};
     base.reqTags = s.reqTags && typeof s.reqTags === 'object' ? s.reqTags : {};
     base.volunteers = s.volunteers && typeof s.volunteers === 'object' ? s.volunteers : {};
+    base.unavail = s.unavail && typeof s.unavail === 'object' ? s.unavail : {};
     return base;
   }
 
@@ -101,13 +103,13 @@
   // Prima di eliminare turni o ambulanze: si salva anche l'elenco delle ambulanze.
   function snapshotAll() {
     undoStack.push(JSON.stringify({ assignments: state.assignments, locks: state.locks, auto: state.auto,
-      reqTags: state.reqTags, volunteers: state.volunteers, ambulances: state.settings.ambulances }));
+      reqTags: state.reqTags, volunteers: state.volunteers, unavail: state.unavail, ambulances: state.settings.ambulances }));
     if (undoStack.length > 50) undoStack.shift();
   }
 
   function snapshot() {
     undoStack.push(JSON.stringify({ assignments: state.assignments, locks: state.locks, auto: state.auto,
-      reqTags: state.reqTags, volunteers: state.volunteers }));
+      reqTags: state.reqTags, volunteers: state.volunteers, unavail: state.unavail }));
     if (undoStack.length > 50) undoStack.shift();
   }
   function undo() {
@@ -118,6 +120,7 @@
     state.auto = snap.auto || {};
     state.reqTags = snap.reqTags || {};
     state.volunteers = snap.volunteers || {};
+    state.unavail = snap.unavail || {};
     touchedRequests = [];
     if (snap.ambulances) { state.settings.ambulances = snap.ambulances; renderAll(); }
     save();
@@ -223,6 +226,80 @@
   function offMark(empId, key) {
     var part = online && R.offPartOn(state, empId, key);
     return part ? '<i class="off-mark" title="Ha chiesto di stare a casa ' + PART_TEXT[part] + '">⌂' + part + '</i>' : '';
+  }
+
+  // Indisponibilità (giorno, notte o tutto il giorno) segnata dal referente.
+  function unavailMark(empId, key) {
+    var u = R.unavailOn(state, empId, key);
+    return u ? '<i class="unavail-mark" title="Non disponibile ' + R.UNAVAIL_TEXT[u] + '">' + (u === 'T' ? 'ND' : 'ND·' + u) + '</i>' : '';
+  }
+
+  function setUnavail(empId, key, part) {
+    if (!state.unavail) state.unavail = {};
+    if (part) {
+      if (!state.unavail[empId]) state.unavail[empId] = {};
+      state.unavail[empId][key] = part;
+    } else if (state.unavail[empId]) {
+      delete state.unavail[empId][key];
+    }
+  }
+
+  // ---------- Righe dei volontari generici ----------
+  // Due righe sotto i dipendenti (autista soccorritore, soccorritore): con un turno scelto si tocca il
+  // giorno per mettere (o togliere) un volontario senza nome in quel turno; ✕ li toglie tutti.
+
+  var VOL_KINDS = [{ kind: 'A', label: 'Volontario autista soccorritore' }, { kind: 'S', label: 'Volontario soccorritore' }];
+
+  function volunteerRows(days, ambId) {
+    return VOL_KINDS.map(function (v, i) {
+      return '<tr class="volrow' + (i ? '' : ' first-vol') + '"><th class="name" title="Volontario generico, senza nome: scegli un turno e tocca il giorno">' +
+        (v.kind === 'A' ? '<span class="drv" title="Autista soccorritore">A</span>' : '') +
+        '<span class="nm-full">' + v.label + '</span><span class="nm-short">Vol. ' + (v.kind === 'A' ? 'autista' : 'socc.') +
+        '</span><small>volontario generico, senza nome</small></th>' +
+        days.map(function (key) {
+          var wd = R.weekday(key), list = [];
+          R.shiftCatalog(state).list.forEach(function (sh) {
+            if (ambId && sh.ambId !== ambId) return;
+            var vol = R.volunteersOn(state, key, sh.id);
+            var n = v.kind === 'A' ? vol.drivers : vol.rescuers;
+            if (n) list.push({ sh: sh, n: n });
+          });
+          var cls = list.length ? (list.some(function (x) { return x.sh.night; }) ? ' cell-N' : ' cell-G') : '';
+          var text = list.map(function (x) { return esc(x.sh.label) + (x.n > 1 ? '<small>×' + x.n + '</small>' : ''); });
+          return '<td class="vcell' + cls + (list.length > 1 ? ' cell-multi' : '') + (wd >= 5 ? ' weekend' : '') +
+            (wd === 0 ? ' monday' : '') + '" data-vol-kind="' + v.kind + '" data-date="' + key + '"' +
+            (list.length ? ' title="' + esc(list.map(function (x) { return x.n + ' in ' + R.shiftText(x.sh); }).join(', ')) + '"' : '') +
+            '>' + (text.length > 1 ? '<span class="multi">' + text.join('<br>') + '</span>' : text.join('')) + '</td>';
+        }).join('') + '<td class="sum" colspan="7"></td></tr>';
+    }).join('');
+  }
+
+  function clickVolunteerCell(td) {
+    var key = td.getAttribute('data-date'), kind = td.getAttribute('data-vol-kind');
+    if (tool === '') {
+      var day = state.volunteers[key] || {};
+      var changed = false;
+      snapshot();
+      Object.keys(day).forEach(function (id) {
+        if (!day[id][kind]) return;
+        day[id][kind] = 0;
+        changed = true;
+        if (!day[id].A && !day[id].S) delete day[id];
+      });
+      if (!changed) { undoStack.pop(); return; }
+      if (!Object.keys(day).length) delete state.volunteers[key];
+      save();
+      return renderMonth();
+    }
+    if (!isShiftCode(tool)) {
+      return toast('Nelle righe dei volontari scegli un turno (G, N…) per metterli, oppure ✕ per toglierli.');
+    }
+    var sh = R.shiftInfo(state, tool);
+    if (!sh.days[R.weekday(key)]) toast('Attenzione: il ' + fmtDate(key) + ' il turno ' + R.shiftText(sh) + ' non è previsto.');
+    var vol = R.volunteersOn(state, key, tool);
+    var n = kind === 'A' ? vol.drivers : vol.rescuers;
+    // Tocco sul giorno: lo mette se non c'è, lo toglie se c'è (per averne più di uno: clic sul numero della copertura).
+    setVolunteers(key, tool, kind, n ? -n : 1);
   }
 
   function getEntry(empId, key) {
@@ -405,12 +482,16 @@
         if (fromReq) tips.push('Richiesta del dipendente');
         var off = online && R.offPartOn(state, e.id, key);
         if (off) tips.push('Richiesta del dipendente: a casa ' + PART_TEXT[off]);
-        var cls = 'cell' + cellClass(entry, ambId) + (fromReq ? ' req' : '') + (off ? ' req-off' : '') + (wd >= 5 ? ' weekend' : '') +
+        var un = R.unavailOn(state, e.id, key);
+        if (un) tips.push('Non disponibile ' + R.UNAVAIL_TEXT[un]);
+        var cls = 'cell' + cellClass(entry, ambId) + (fromReq ? ' req' : '') + (off ? ' req-off' : '') + (un ? ' unavail' : '') +
+          (wd >= 5 ? ' weekend' : '') +
           (wd === 0 ? ' monday' : '') + (errs ? ' error' : softs ? ' soft' : '') +
           (R.isLocked(state, e.id, key) ? ' locked' : '') + (cellAuto(e.id, key, ambId) ? ' auto' : '');
         h += '<td class="' + cls + '" tabindex="' + (row === 0 && col === 0 ? 0 : -1) + '" data-emp="' + esc(e.id) +
           '" data-date="' + key + '" data-row="' + row + '" data-col="' + col + '"' +
-          (tips.length ? ' title="' + esc(tips.join('\n')) + '"' : '') + '>' + cellHtml(entry, ambId) + offMark(e.id, key) + '</td>';
+          (tips.length ? ' title="' + esc(tips.join('\n')) + '"' : '') + '>' + cellHtml(entry, ambId) + offMark(e.id, key) +
+          unavailMark(e.id, key) + '</td>';
       });
       var bal = s.balance;
       var maxWe = +state.settings.maxWeekendsPerMonth;
@@ -424,6 +505,7 @@
         '</td><td class="sum">' + fmt(s.target) + '</td><td class="sum ' +
         (bal > 0 ? 'over' : bal < 0 ? 'under' : 'ok') + '">' + fmtSigned(bal) + '</td></tr>';
     });
+    h += volunteerRows(days, ambId);
     h += '</tbody><tfoot>';
 
     // Copertura: una riga per ogni turno di ogni ambulanza (persone presenti; rosso se mancano
@@ -836,6 +918,20 @@
       lockWarned = true;
       return false;
     }
+    // Non disponibile ('XG' giorno, 'XN' notte, 'XT' tutto il giorno; 'X-' lo toglie): via i turni di quella parte.
+    if (code && code.charAt(0) === 'X') {
+      var part = code === 'X-' ? '' : code.charAt(1);
+      if (R.unavailOn(state, emp, key) === part) return false;
+      setUnavail(emp, key, part);
+      if (part) {
+        var keep = R.shiftIdsOn(state, emp, key).filter(function (id) { return !R.unavailFor(state, emp, key, R.shiftInfo(state, id)); });
+        if (keep.length !== R.shiftIdsOn(state, emp, key).length) setCell(emp, key, R.shiftEntry(keep));
+      }
+      return true;
+    }
+    // ✕ cancella anche l'indisponibilità.
+    var hadUnavail = code === '' && !!R.unavailOn(state, emp, key);
+    if (hadUnavail) setUnavail(emp, key, '');
     if (mode && isShiftCode(code)) {
       var ids = R.shiftIdsOn(state, emp, key);
       var has = ids.indexOf(code) >= 0;
@@ -858,7 +954,7 @@
       return true;
     }
     var entry = makeEntry(code);
-    if (sameEntry(getEntry(emp, key), entry)) return false;
+    if (sameEntry(getEntry(emp, key), entry)) return hadUnavail;
     if (code === 'P' && !(empById(emp) || {}).has104) {
       toast((empById(emp) || {}).name + ' non ha diritto alla 104: attivala nella scheda Dipendenti.', true);
       return false;
@@ -877,10 +973,11 @@
     var amb = viewAmb();
     var fromReq = online && O.tagOf(state, emp, key) && O.tagOf(state, emp, key) === R.codeOf(entry);
     var off = online && R.offPartOn(state, emp, key);
-    td.className = td.className.replace(/ ?cell-[A-Z]\b| ?cell-multi| ?cell-ghost| ?ghost-[GN]| ?locked| ?auto| ?req(-off)?\b/g, '') +
-      cellClass(entry, amb) + (fromReq ? ' req' : '') + (off ? ' req-off' : '') +
+    var un = R.unavailOn(state, emp, key);
+    td.className = td.className.replace(/ ?cell-[A-Z]\b| ?cell-multi| ?cell-ghost| ?ghost-[GN]| ?locked| ?auto| ?req(-off)?\b| ?unavail\b/g, '') +
+      cellClass(entry, amb) + (fromReq ? ' req' : '') + (off ? ' req-off' : '') + (un ? ' unavail' : '') +
       (R.isLocked(state, emp, key) ? ' locked' : '') + (cellAuto(emp, key, amb) ? ' auto' : '');
-    td.innerHTML = cellHtml(entry, amb) + offMark(emp, key);
+    td.innerHTML = cellHtml(entry, amb) + offMark(emp, key) + unavailMark(emp, key);
   }
 
   function commit(focusEmp, focusDate) {
@@ -905,6 +1002,8 @@
     var grid = $('#grid');
 
     grid.addEventListener('mousedown', function (ev) {
+      var vtd = ev.target.closest('td.vcell');
+      if (vtd && ev.button === 0) { ev.preventDefault(); return clickVolunteerCell(vtd); }
       var td = ev.target.closest('td.cell');
       if (!td || ev.button !== 0) return;
       ev.preventDefault();
@@ -916,6 +1015,9 @@
       if (tool === 'L') {
         // Il primo clic decide se il trascinamento blocca o sblocca.
         painting = R.isLocked(state, td.getAttribute('data-emp'), td.getAttribute('data-date')) ? 'L-' : 'L+';
+      } else if (tool.charAt(0) === 'X') {
+        // Non disponibile: toccando una casella già segnata così lo si toglie.
+        painting = R.unavailOn(state, td.getAttribute('data-emp'), td.getAttribute('data-date')) === tool.charAt(1) ? 'X-' : tool;
       } else if ((ev.shiftKey || addMode) && isShiftCode(tool)) {
         // Maiusc+clic: aggiunge il turno a quelli del giorno (o lo toglie se c'è già).
         painting = tool;
@@ -1038,7 +1140,9 @@
         (sh.ambCode && list.some(function (o) { return o.ambId !== sh.ambId; }) ? ' · ' + esc(sh.ambCode) : '') +
         '</small></button>';
     }).join('');
-    if (!(isShiftCode(tool) || CODES.indexOf(tool) >= 0 || tool === '' || tool === 'L')) tool = list.length ? list[0].id : 'F';
+    if (!(isShiftCode(tool) || CODES.indexOf(tool) >= 0 || tool === '' || tool === 'L' || /^X[GNT]$/.test(tool))) {
+      tool = list.length ? list[0].id : 'F';
+    }
     selectTool(tool);
   }
 

@@ -180,6 +180,19 @@ main { padding: 16px 20px 40px; }
   user-select: none;
 }
 .grid td.cell:focus { outline: 2px solid var(--text); outline-offset: -2px; }
+
+/* Non disponibile (giorno, notte, tutto il giorno) */
+.grid td.cell.unavail { background-image: repeating-linear-gradient(135deg, transparent 0 5px, rgba(120, 120, 120, .18) 5px 7px); }
+.grid td.cell .unavail-mark {
+  position: absolute; left: 1px; bottom: 1px; padding: 0 2px; border-radius: 3px; font-style: normal;
+  font-size: 8px; line-height: 11px; font-weight: 700; background: var(--bg); color: var(--bad);
+}
+.tool-unavail { border-style: dashed; }
+
+/* Righe dei volontari generici */
+.grid tr.volrow th.name { font-weight: 500; font-style: italic; }
+.grid td.vcell { width: 30px; min-width: 30px; height: 32px; text-align: center; font-weight: 700; cursor: pointer; user-select: none; }
+.grid tr.volrow.first-vol > * { border-top: 2px solid var(--muted); }
 .cell-G { background: var(--g-bg) !important; color: var(--g-fg); }
 .cell-N { background: var(--n-bg) !important; color: var(--n-fg); }
 .cell-F { background: var(--f-bg) !important; color: var(--f-fg); }
@@ -333,7 +346,7 @@ main { padding: 16px 20px 40px; }
   .grid-wrap { overflow: visible; border: none; }
   .grid th.name { min-width: 0; position: static; }
   .grid thead th { position: static; }
-  .grid td.cell { width: auto; min-width: 0; height: 20px; }
+  .grid td.cell, .grid td.vcell { width: auto; min-width: 0; height: 20px; }
   .grid td.cell.error, .grid td.cell.soft { box-shadow: none; }
   .grid td.cell.locked::after, .row-lock { display: none; }
   .below { display: block; margin-top: 10px; page-break-inside: avoid; }
@@ -484,7 +497,7 @@ body.auth-mode .topbar, body.auth-mode main, body.auth-mode footer.version { dis
   .grid th.name small, .grid th.name .tag104, .grid th.name .nm-full, .row-lock { display: none; }
   .grid th.name .nm-short { display: inline; }
   .grid th.name .drv { margin-right: 3px; }
-  .grid td.cell { width: 34px; min-width: 34px; height: 38px; }
+  .grid td.cell, .grid td.vcell { width: 34px; min-width: 34px; height: 38px; }
   .hint { display: none; }
 
   /* Tabelle delle impostazioni e degli elenchi: scorrono dentro il riquadro */

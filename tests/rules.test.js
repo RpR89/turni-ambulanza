@@ -522,3 +522,25 @@ test('volontari generici: coprono il turno e contano come autista', () => {
   assert.equal(R.staffOn(out, '2026-11-07', 'G').length, 0);
   assert.equal(R.staffOn(out, '2026-11-08', 'G').length, 2);
 });
+
+test('indisponibilità: la proposta non assegna turni in quel momento, a mano è un errore', () => {
+  const s = {
+    settings: Object.assign({}, R.DEFAULT_SETTINGS),
+    employees: [{ id: 'a', name: 'Anna', role: 'autista', weeklyHours: 38 }, { id: 'b', name: 'Bruno', role: 'autista', weeklyHours: 38 },
+      { id: 'c', name: 'Carla', role: 'soccorritore', weeklyHours: 38 }, { id: 'd', name: 'Dario', role: 'soccorritore', weeklyHours: 38 },
+      { id: 'e', name: 'Elena', role: 'autista', weeklyHours: 38 }, { id: 'f', name: 'Fabio', role: 'soccorritore', weeklyHours: 38 }],
+    assignments: {}, locks: {}, auto: {},
+    unavail: { a: { '2026-12-03': 'N', '2026-12-04': 'T' }, b: { '2026-12-03': 'G' } }
+  };
+  assert.equal(R.unavailOn(s, 'a', '2026-12-03'), 'N');
+  assert.ok(R.blockers(s, 'a', '2026-12-03', 'N').some(m => /non è disponibile la notte/.test(m)));
+  assert.deepEqual(R.blockers(s, 'a', '2026-12-03', 'G').filter(m => /disponibile/.test(m)), []);
+  assert.ok(R.blockers(s, 'a', '2026-12-04', 'G').some(m => /tutto il giorno/.test(m)));
+  const res = R.generateMonth(s, 2026, 12);
+  const on = (id, k) => R.shiftIdsOf(s, (res.assignments[id] || {})[k]);
+  assert.ok(on('a', '2026-12-03').indexOf('N') < 0);
+  assert.deepEqual(on('a', '2026-12-04'), []);
+  assert.ok(on('b', '2026-12-03').indexOf('G') < 0);
+  s.assignments = { a: { '2026-12-03': 'N' } };
+  assert.ok(R.validateMonth(s, 2026, 12).some(i => i.type === 'unavail' && i.empId === 'a' && i.level === 'error'));
+});
